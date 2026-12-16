@@ -1,8 +1,15 @@
 * {
+  margin: 0;
+  padding: 0;
   box-sizing: border-box;
 }
 
-html, body, #root {
+body {
+  font-family: Arial, sans-serif;
+}
+
+html,
+body,
+#root {
   min-height: 100%;
-  margin: 0;
 }

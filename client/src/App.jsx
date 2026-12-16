@@ -1,5 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import "./App.css";
+
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 function App() {
   const [sessionId] = useState(
@@ -11,16 +14,29 @@ function App() {
   const [messages, setMessages] = useState([
     {
       sender: "bot",
-      text: "Hello! Welcome to SmartSupport. How can I help you today?"
+      text: "Hello! Welcome to Freight. How can I help you today?"
     }
   ]);
 
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const messagesEndRef = useRef(null);
+
+  // Automatically scroll to the latest message
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({
+      behavior: "smooth"
+    });
+  }, [messages, loading]);
 
   const sendMessage = async () => {
-    if (!message.trim() || loading) return;
-
     const userMessage = message.trim();
+
+    if (!userMessage() || loading) return;
+
+    setError("");
+    setMessage("");
 
     setMessages(prev => [
       ...prev,
@@ -53,7 +69,7 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Request failed");
+        throw new Error(data.error || "Unable to send message.");
       }
 
       setMessages(prev => [
@@ -73,7 +89,7 @@ function App() {
         }
       ]);
 
-      console.error(error);
+      console.error("Chat error:", error);
 
     } finally {
       setLoading(false);
@@ -81,39 +97,64 @@ function App() {
   };
 
   return (
-    <div className="app">
+    <main className="app">
 
-      <div className="chat-container">
+      <section className="chat-container">
 
-        <div className="chat-header">
-          <div className="avatar">S</div>
+        {/* Chat header */}
+        <header className="chat-header">
 
-          <div>
-            <h2>SmartSupport</h2>
-            <p>Online | Customer Assistance</p>
+          <div className="avatar">F</div>
+
+          <div className="header-info">
+            <h2>Freight</h2>
+            <p>
+              <span className="online-dot"></span>
+              Assistance
+            </p>
           </div>
-        </div>
 
-        <div className="chat-messages">
+        </header>
+
+        <div className="chat-messages" aria-live="polite">
 
           {messages.map((msg, index) => (
             <div
               key={index}
-              className={`message ${msg.sender}`}
+              className={`message-row ${msg.sender}`}
             >
-              {msg.text}
+              <div className={`message ${msg.sender}`}>
+                {msg.text}
+              </div>
             </div>
           ))}
 
           {loading && (
-            <div className="message bot">
-              Typing...
+            <div className="message-row bot">
+              <div className="message bot typing">
+                SmartSupport is typing...
+              </div>
             </div>
           )}
 
+          {error && (
+            <div className="error-message">
+              {error}
+            </div>
+          )}
+
+          <div ref={messagesEndRef} />
+
         </div>
 
-        <div className="chat-input">
+         {/* Message input */}
+        <form
+          className="chat-input"
+          onSubmit={(e) => {
+            e.preventDefault();
+            sendMessage();
+          }}
+        >
 
           <input
             type="text"
@@ -122,22 +163,29 @@ function App() {
             onChange={(e) => setMessage(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") sendMessage();
-            }}
+            }
+          }
+            aria-label="Your message"
             disabled={loading}
           />
 
           <button
+            type="submit"
             onClick={sendMessage}
             disabled={loading || !message.trim()}
           >
             Send
           </button>
+          <footer className="chat-footer">
+          Powered by Freight
+          </footer>
+         </form>
 
-        </div>
+        </section>
 
-      </div>
+      </main>
 
-    </div>
+  
   );
 }
 

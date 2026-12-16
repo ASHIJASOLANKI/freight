@@ -1,0 +1,3 @@
+mongo db 
+username = ashijasolanki_db_user
+password = wvWGCxrVfpVMiovo

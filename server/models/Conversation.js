@@ -26,12 +26,17 @@ const conversationSchema = new mongoose.Schema(
       required: true,
       unique: true
     },
+    activeBookingId: {
+      type: String,
+      default: null
+  },
 
     messages: [messageSchema]
   },
   {
     timestamps: true
-  }
+  },
+  
 );
 
 module.exports = mongoose.model(

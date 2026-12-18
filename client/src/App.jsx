@@ -5,9 +5,7 @@ const API_URL =
   import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 function App() {
-  const [sessionId] = useState(
-    () => crypto.randomUUID()
-  );
+  const [sessionId] = useState(() => crypto.randomUUID());
 
   const [message, setMessage] = useState("");
 
@@ -33,7 +31,7 @@ function App() {
   const sendMessage = async () => {
     const userMessage = message.trim();
 
-    if (!userMessage() || loading) return;
+    if (!userMessage || loading) return;
 
     setError("");
     setMessage("");
@@ -46,15 +44,12 @@ function App() {
       }
     ]);
 
-    setMessage("");
     setLoading(true);
 
     try {
       const response = await fetch(
-        "http://localhost:5000/api/chat",
-        {
+        `${API_URL}/api/chat`,{
           method: "POST",
-
           headers: {
             "Content-Type": "application/json"
           },
@@ -81,12 +76,11 @@ function App() {
       ]);
 
     } catch (error) {
-      setMessages(prev => [
+      setError(prev => [
         ...prev,
-        {
-          sender: "bot",
-          text: "Sorry, we're having trouble connecting. Please try again."
-        }
+        (
+          error.message ||"Sorry, we're having trouble connecting. Please try again."
+        )
       ]);
 
       console.error("Chat error:", error);
@@ -132,7 +126,7 @@ function App() {
           {loading && (
             <div className="message-row bot">
               <div className="message bot typing">
-                SmartSupport is typing...
+                Freight is typing...
               </div>
             </div>
           )}

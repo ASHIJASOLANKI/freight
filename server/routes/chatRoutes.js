@@ -1,50 +1,104 @@
+
 const express = require("express");
+const mongoose = require("mongoose");
+
 const router = express.Router();
 
 const Conversation = require("../models/Conversation");
+const Booking = require("../models/Booking");
+const Vehicle = require("../models/Vehicle");
+const Payment = require("../models/Payment");
+const TrackingEvent = require("../models/TrackingEvent");
 
-// Initial business FAQ knowledge base
-const faqs = [
-  {
-    keywords: ["hello", "hi", "hey"],
-    answer: "Hello! Welcome to SmartSupport. How can I help you today?"
-  },
-  {
-    keywords: ["order", "track", "delivery", "shipping"],
-    answer: "You can track your order using your order ID. Please visit the Orders section on our website."
-  },
-  {
-    keywords: ["refund", "money back"],
-    answer: "Refunds are processed according to our refund policy. Please provide your order details or contact our support team."
-  },
-  {
-    keywords: ["payment", "paid", "transaction"],
-    answer: "For payment-related issues, please share your transaction reference with our support team. Never share your password or OTP."
-  },
-  {
-    keywords: ["return", "exchange"],
-    answer: "We can help you with returns and exchanges. Please check our return policy or contact our support team."
-  },
-  {
-    keywords: ["thank", "thanks"],
-    answer: "You're welcome! Is there anything else I can help you with?"
+const {
+  generateAIReply
+} = require("../services/aiService");
+
+const COMPANY_ID = process.env.FREIGHT_COMPANY_ID;
+
+// Retrieve booking information from MongoDB
+async function getTransportData(bookingId) {
+
+  const booking = await Booking.findOne({
+    companyId: COMPANY_ID,
+    bookingId
+  }).lean();
+
+  if (!booking) {
+    return null;
   }
-];
 
-// Match user message with available FAQs
-function generateReply(message) {
-  const text = message.toLowerCase();
+  const vehicle = booking.vehicleId
+    ? await Vehicle.findOne({
+        _id: booking.vehicleId,
+        companyId: COMPANY_ID
+      }).lean()
+    : null;
 
-  const matchedFAQ = faqs.find(faq =>
-    faq.keywords.some(keyword => text.includes(keyword))
-  );
+  const payments = await Payment.find({
+    companyId: COMPANY_ID,
+    bookingId: booking._id
+  }).lean();
 
-  return matchedFAQ
-    ? matchedFAQ.answer
-    : "I'm sorry, I couldn't find an answer to that question. Please contact our human support team for further assistance.";
+  const tracking = await TrackingEvent.find({
+    companyId: COMPANY_ID,
+    bookingId: booking._id
+  })
+    .sort({ eventTime: 1 })
+    .lean();
+
+  const received = payments
+    .filter(p => p.paymentStatus === "received")
+    .reduce((sum, p) => sum + p.amount, 0);
+
+  const refunded = payments
+    .filter(p => p.paymentStatus === "refunded")
+    .reduce((sum, p) => sum + p.amount, 0);
+
+  const netReceived = received - refunded;
+
+  return {
+    booking: {
+      bookingId: booking.bookingId,
+      customerName: booking.customerName,
+      pickupLocation: booking.pickupLocation,
+      destination: booking.destination,
+      goodsDescription: booking.goodsDescription,
+      quantity: booking.quantity,
+      bookingStatus: booking.bookingStatus,
+      loadingStatus: booking.loadingStatus,
+      deliveryStatus: booking.deliveryStatus,
+      totalAmount: booking.totalAmount
+    },
+
+    vehicle: vehicle
+      ? {
+          registrationNumber: vehicle.registrationNumber,
+          currentLocation: vehicle.currentLocation,
+          locationUpdatedAt: vehicle.locationUpdatedAt,
+          vehicleStatus: vehicle.vehicleStatus
+        }
+      : null,
+
+    payment: {
+      totalAmount: booking.totalAmount,
+      paymentReceived: netReceived,
+      pendingAmount: Math.max(
+        0,
+        booking.totalAmount - netReceived
+      )
+    },
+
+    tracking: tracking.map(event => ({
+      eventType: event.eventType,
+      location: event.location,
+      description: event.description,
+      eventTime: event.eventTime
+    }))
+  };
 }
 
-// Chat API
+// POST /api/chat
 router.post("/", async (req, res) => {
   try {
     const { sessionId, message } = req.body;
@@ -54,14 +108,22 @@ router.post("/", async (req, res) => {
       !/^[a-zA-Z0-9-]{1,100}$/.test(sessionId) ||
       typeof message !== "string" ||
       !message.trim() ||
-      message.length > 2000
+      message.trim().length > 2000
     ) {
       return res.status(400).json({
-        error: "Please provide a valid session ID and message."
+        success: false,
+        error: "Invalid session ID or message."
       });
     }
 
-    const userMessage = message.trim();
+    if (!mongoose.Types.ObjectId.isValid(COMPANY_ID)) {
+      return res.status(500).json({
+        success: false,
+        error: "Company configuration is invalid."
+      });
+    }
+
+    const cleanMessage = message.trim();
 
     let conversation = await Conversation.findOne({
       sessionId
@@ -70,20 +132,54 @@ router.post("/", async (req, res) => {
     if (!conversation) {
       conversation = new Conversation({
         sessionId,
-        messages: []
+        messages: [],
+        activeBookingId: null
       });
     }
 
-    // Save customer message
+    // Check whether customer supplied a new booking ID
+    const match = cleanMessage.match(/\bBK\d+\b/i);
+
+    let bookingId;
+
+    if (match) {
+      // Use the newly supplied booking ID
+      bookingId = match[0].toUpperCase();
+    } else {
+      // Reuse the previous booking ID
+      bookingId = conversation.activeBookingId;
+    }
+
     conversation.messages.push({
       sender: "user",
-      text: userMessage
+      text: cleanMessage
     });
 
-    // Generate bot response
-    const botReply = generateReply(userMessage);
+    // Retrieve booking data
+    let transportData = null;
 
-    // Save bot response
+    if (bookingId) {
+      transportData = await getTransportData(bookingId);
+    }
+
+    if (transportData) {
+      conversation.activeBookingId = bookingId;
+    } else if (match) {
+      // Explicit but unknown booking ID:
+      // Do not fall back to an older booking.
+      conversation.activeBookingId = null;
+    } else if (bookingId) {
+      conversation.activeBookingId = null;
+    }
+
+    // Keep recent conversation history
+    const history = conversation.messages.slice(-12);
+
+    const botReply = await generateAIReply(
+      history,
+      transportData
+    );
+
     conversation.messages.push({
       sender: "bot",
       text: botReply
@@ -97,10 +193,11 @@ router.post("/", async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Chat API error:", error);
+    console.error("Chat Error:", error);
 
-    res.status(500).json({
-      error: "Something went wrong. Please try again."
+    return res.status(500).json({
+      success: false,
+      error: "Support assistant is temporarily unavailable."
     });
   }
 });

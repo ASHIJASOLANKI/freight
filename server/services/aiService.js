@@ -1,6 +1,12 @@
 
 const { GoogleGenAI } = require("@google/genai");
 
+console.log("Gemini environment check:", {
+  keyExists: Boolean(process.env.GEMINI_API_KEY),
+  model: process.env.GEMINI_MODEL || "NOT SET"
+});
+
+
 if (!process.env.GEMINI_API_KEY) {
   throw new Error(
     "GEMINI_API_KEY is missing. Check your server/.env file."
